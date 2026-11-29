@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: linkvault
+          POSTGRES_PASSWORD: linkvault_dev
+          POSTGRES_DB: linkvault
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U linkvault -d linkvault"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://linkvault:linkvault_dev@127.0.0.1:5432/linkvault
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & build
+        run: pnpm build
+
+      - name: Run unit tests
+        run: pnpm run test:unit
+
+      - name: Run PostgreSQL integration tests
+        run: pnpm run test:int
+
+      - name: Validate Docker Compose config
+        run: docker compose config --quiet
