@@ -21,6 +21,8 @@ services:
       PORT: 3000
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://${POSTGRES_USER:-linkvault}:${POSTGRES_PASSWORD:-linkvault_dev}@postgres:5432/${POSTGRES_DB:-linkvault}
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      RATE_LIMIT_WRITE_MAX: ${RATE_LIMIT_WRITE_MAX:-60}
     ports:
       - "3000:3000"
     depends_on:

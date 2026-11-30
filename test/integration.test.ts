@@ -5,9 +5,11 @@ import { createPool, runMigrations } from '../src/db.js';
 const DB_URL =
   process.env.DATABASE_URL ?? 'postgresql://linkvault:linkvault_dev@127.0.0.1:5432/linkvault';
 
+const ADMIN_TOKEN = 'integration-admin-secret-token';
+
 describe('LinkVault PostgreSQL integration', () => {
   const pool = createPool(DB_URL);
-  const app = buildApp({ pool, logger: false });
+  const app = buildApp({ pool, logger: false, adminToken: ADMIN_TOKEN });
 
   beforeAll(async () => {
     await runMigrations(pool);
@@ -61,7 +63,14 @@ describe('LinkVault PostgreSQL integration', () => {
     expect(stats.clickCount).toBe(25);
     expect(stats.recentClicks).toHaveLength(10);
 
-    const delRes = await app.inject({ method: 'DELETE', url: '/links/docs-1' });
+    const unauthDel = await app.inject({ method: 'DELETE', url: '/links/docs-1' });
+    expect(unauthDel.statusCode).toBe(401);
+
+    const delRes = await app.inject({
+      method: 'DELETE',
+      url: '/links/docs-1',
+      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
+    });
     expect(delRes.statusCode).toBe(204);
 
     const afterDel = await app.inject({ method: 'GET', url: '/docs-1' });

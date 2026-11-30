@@ -47,7 +47,7 @@ describe('validation & SSRF guards', () => {
     expect(hashCreateRequest('https://a.com', 'x')).not.toBe(hashCreateRequest('https://b.com', 'x'));
   });
 
-  it('returns 503 on /health when DB query fails', async () => {
+  it('returns 503 on /health when DB query fails and includes security headers', async () => {
     const fakePool = {
       query: async () => {
         throw new Error('ECONNREFUSED');
@@ -57,6 +57,44 @@ describe('validation & SSRF guards', () => {
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(503);
     expect(res.json()).toEqual({ status: 'degraded', db: 'down' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
     await app.close();
+  });
+
+  it('requires ADMIN_API_TOKEN on DELETE /links/:code and rate-limits excessive writes', async () => {
+    const fakePool = { query: async () => ({ rows: [] }) } as never;
+
+    const disabledApp = buildApp({ pool: fakePool, logger: false, adminToken: '' });
+    const disabledRes = await disabledApp.inject({ method: 'DELETE', url: '/links/abc123' });
+    expect(disabledRes.statusCode).toBe(503);
+    await disabledApp.close();
+
+    const authedApp = buildApp({
+      pool: fakePool,
+      logger: false,
+      adminToken: 'super-secret-admin-token',
+      rateLimit: { windowMs: 60_000, maxWriteRequests: 2 },
+    });
+
+    const unauth = await authedApp.inject({ method: 'DELETE', url: '/links/abc123' });
+    expect(unauth.statusCode).toBe(401);
+
+    const wrong = await authedApp.inject({
+      method: 'DELETE',
+      url: '/links/abc123',
+      headers: { authorization: 'Bearer wrong-token' },
+    });
+    expect(wrong.statusCode).toBe(401);
+
+    const limited = await authedApp.inject({
+      method: 'DELETE',
+      url: '/links/abc123',
+      headers: { authorization: 'Bearer wrong-token' },
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    await authedApp.close();
   });
 });
